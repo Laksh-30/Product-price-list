@@ -249,14 +249,14 @@ def generate_pdf():
 
     elements.append(
         Paragraph(
-            "Phone: +91 9022414832",
+            "<b>Phone:</b> +91 9022414832",
             styles["Normal"]
         )
     )
 
     elements.append(
         Paragraph(
-            "Address: 20,Gaurav Industrial Estate, Bharat Coal Compound, Kale Marg, near Bail Bazar, Kamani, Kurla, Mumbai 400070, Maharashtra,India",
+            "<b>Address:</b> 20,Gaurav Industrial Estate, Bharat Coal Compound, Kale Marg, near Bail Bazar, Kamani, Kurla, Mumbai 400070, Maharashtra,India",
             styles["Normal"]
         )
     )
