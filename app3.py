@@ -36,12 +36,12 @@ school_name = st.text_input("School/Company Name")
 # -----------------------------
 
 price_df = pd.read_excel(
-    "prices.xlsx",
+    "Prices.xlsx",
     sheet_name="Price_Master"
 )
 
 addons_df = pd.read_excel(
-    "prices.xlsx",
+    "Prices.xlsx",
     sheet_name="Addons_Master"
 )
 
