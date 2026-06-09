@@ -124,7 +124,7 @@ def generate_pdf(results_dataframe, priced_addons_list, actual_addons_list):
 
     for _, row in results_dataframe.iterrows():
         all_sizes.append(str(row["Size"]))
-        all_rates.append(f"₹{row['Final Rate']:,.0f}")
+        all_rates.append(f"Rs {row['Final Rate']:,.0f}")
 
     shared_table_style = TableStyle([
         ("GRID", (0, 0), (-1, -1), 1, colors.black),
