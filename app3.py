@@ -1,5 +1,6 @@
 import streamlit as st
 import pandas as pd
+import os
 
 from reportlab.platypus import (
     SimpleDocTemplate,
@@ -12,10 +13,29 @@ from reportlab.lib.styles import getSampleStyleSheet
 from io import BytesIO
 from datetime import datetime
 
+from reportlab.platypus import Table, TableStyle
+from reportlab.lib import colors
+
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+
+# -----------------------------
+# FONT REGISTRATION (FIX FOR RS SYMBOL)
+# -----------------------------
+FONT_NAME = "Helvetica"
+try:
+    pdfmetrics.registerFont(TTFont('DejaVuSans', 'DejaVuSans.ttf'))
+    FONT_NAME = "DejaVuSans"
+except:
+    try:
+        pdfmetrics.registerFont(TTFont('Arial', 'Arial.ttf'))
+        FONT_NAME = "Arial"
+    except:
+        FONT_NAME = "Helvetica"
+
 # -----------------------------
 # PAGE CONFIG
 # -----------------------------
-
 st.set_page_config(
     page_title="Product Price Calculator",
     page_icon="👕",
@@ -23,18 +43,42 @@ st.set_page_config(
 )
 
 # -----------------------------
+# TOTAL DISABLE KEYBOARD & TYPING (CSS INJECTION)
+# -----------------------------
+# This completely kills pointer/type events on the embedded selectbox input text field.
+# It makes it act like a pure un-typable drop menu on laptops, tablets, and phones.
+st.markdown(
+    """
+    <style>
+    /* Prevent mouse/keyboard selection from activating the cursor or keypad typing */
+    div[data-baseweb="select"] input {
+        pointer-events: none !important;
+        caret-color: transparent !important;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True
+)
+
+# -----------------------------
 # HEADER
 # -----------------------------
+try:
+    st.image("Rudra.webp", width=200)
+except:
+    pass
 
-st.image("Rudra.webp", width=200)
 st.title("Product Price Calculator")
-customer_name = st.text_input("Client Name")
-school_name = st.text_input("School/Company Name")
+
+col_input1, col_input2 = st.columns(2)
+with col_input1:
+    customer_name = st.text_input("Client Name", value="Valued Customer")
+with col_input2:
+    school_name = st.text_input("School/Company Name", value="Rudra Apparel Client")
 
 # -----------------------------
 # LOAD DATA
 # -----------------------------
-
 price_df = pd.read_excel(
     "Prices.xlsx",
     sheet_name="Price_Master"
@@ -48,17 +92,16 @@ addons_df = pd.read_excel(
 # -----------------------------
 # PDF FUNCTION
 # -----------------------------
-def generate_pdf():
-
+def generate_pdf(results_dataframe, priced_addons_list, actual_addons_list):
     buffer = BytesIO()
-
     doc = SimpleDocTemplate(buffer)
-
     styles = getSampleStyleSheet()
-
+    
+    styles['Normal'].fontName = FONT_NAME
+    styles['Title'].fontName = FONT_NAME
+    styles['Heading2'].fontName = FONT_NAME
+    
     elements = []
-
-    # LOGO
 
     try:
         logo = Image("Rudra.webp", width=140, height=80)
@@ -66,226 +109,96 @@ def generate_pdf():
     except:
         pass
 
-    elements.append(
-        Paragraph(
-            "<b>QUOTATION</b>",
-            styles["Title"]
-        )
-    )
-
+    elements.append(Paragraph("<b>QUOTATION</b>", styles["Title"]))
     elements.append(Spacer(1, 10))
-
-    quotation_id = datetime.now().strftime(
-        "RU-%Y%m%d-%H%M"
-    )
-
-    elements.append(
-        Paragraph(
-            f"<b>Quotation ID:</b> {quotation_id}",
-            styles["Normal"]
-        )
-    )
-
-    elements.append(
-        Paragraph(
-            f"<b>Date:</b> {datetime.now().strftime('%d-%b-%Y')}",
-            styles["Normal"]
-        )
-    )
-
-    elements.append(
-        Paragraph(
-            f"<b>Client Name:</b> {customer_name}",
-            styles["Normal"]
-        )
-    )
-
-    elements.append(
-        Paragraph(
-            f"<b>School Name:</b> {school_name}",
-            styles["Normal"]
-        )
-    )
-
+    
+    elements.append(Paragraph(f"<b>Client Name:</b> {customer_name}", styles["Normal"]))
+    elements.append(Paragraph(f"<b>Company/School:</b> {school_name}", styles["Normal"]))
+    elements.append(Paragraph(f"<b>Date:</b> {datetime.now().strftime('%d-%m-%Y')}", styles["Normal"]))
     elements.append(Spacer(1, 15))
 
-    elements.append(
-        Paragraph(
-            "<b>PRODUCT DETAILS</b>",
-            styles["Heading2"]
-        )
-    )
+    elements.append(Paragraph("<b>PRICE BY SIZE</b>", styles["Heading2"]))
 
-    elements.append(
-        Paragraph(
-            f"Product : {product}",
-            styles["Normal"]
-        )
-    )
+    all_sizes = []
+    all_rates = []
 
-    elements.append(
-        Paragraph(
-            f"Material : {material}",
-            styles["Normal"]
-        )
-    )
+    for _, row in results_dataframe.iterrows():
+        all_sizes.append(str(row["Size"]))
+        all_rates.append(f"₹{row['Final Rate']:,.0f}")
 
-    elements.append(
-        Paragraph(
-            f"Size : {size}",
-            styles["Normal"]
-        )
-    )
+    shared_table_style = TableStyle([
+        ("GRID", (0, 0), (-1, -1), 1, colors.black),
+        ("BACKGROUND", (0, 0), (0, -1), colors.lightgrey),
+        ("FONTNAME", (0, 0), (-1, -1), FONT_NAME),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE")
+    ])
 
-    elements.append(
-        Paragraph(
-            f"Quantity : {quantity}",
-            styles["Normal"]
-        )
-    )
+    split_index = len(all_sizes)
+    for idx, size_str in enumerate(all_sizes):
+        digits = "".join([char for char in size_str if char.isdigit()])
+        if digits and int(digits) >= 34:
+            split_index = idx
+            break
 
-    elements.append(Spacer(1, 15))
+    part1_sizes = ["Size"] + all_sizes[:split_index]
+    part1_rates = ["Rate"] + all_rates[:split_index]
+    
+    table_data_1 = [part1_sizes, part1_rates]
+    price_table_1 = Table(table_data_1)
+    price_table_1.setStyle(shared_table_style)
+    elements.append(price_table_1)
 
-    elements.append(
-        Paragraph(
-            "<b>PRICE BREAKDOWN</b>",
-            styles["Heading2"]
-        )
-    )
+    if split_index < len(all_sizes):
+        elements.append(Spacer(1, 12))
+        part2_sizes = ["Size"] + all_sizes[split_index:]
+        part2_rates = ["Rate"] + all_rates[split_index:]
+        
+        table_data_2 = [part2_sizes, part2_rates]
+        price_table_2 = Table(table_data_2)
+        price_table_2.setStyle(shared_table_style)
+        elements.append(price_table_2)
 
-    elements.append(
-        Paragraph(
-            f"Base Price : Rs {base_price:,.0f}/-",
-            styles["Normal"]
-        )
-    )
-
-    elements.append(
-        Paragraph(
-            f"Addon Total : Rs {addon_total:,.0f}/-",
-            styles["Normal"]
-        )
-    )
-
-    elements.append(
-        Paragraph(
-            f"Final Rate : Rs {final_rate:,.0f}/-",
-            styles["Normal"]
-        )
-    )
-
-    elements.append(
-        Paragraph(
-            f"Grand Total : Rs {grand_total:,.0f}/-",
-            styles["Normal"]
-        )
-    )
-
-    if actual_addons:
-
+    if priced_addons_list or actual_addons_list:
         elements.append(Spacer(1, 15))
-
-        elements.append(
-            Paragraph(
-                "<b>ACTUAL CHARGES</b>",
-                styles["Heading2"]
-            )
-        )
-
-        for addon in actual_addons:
-
-            elements.append(
-                Paragraph(
-                    f"• {addon} - Actual",
-                    styles["Normal"]
-                )
-            )
+        elements.append(Paragraph("<b>ADDON CHARGES</b>", styles["Heading2"]))
+        
+        for item in priced_addons_list:
+            elements.append(Paragraph(f"• {item}", styles["Normal"]))
+            
+        for addon in actual_addons_list:
+            elements.append(Paragraph(f"• {addon} : Actual", styles["Normal"]))
 
     elements.append(Spacer(1, 20))
-
-    elements.append(
-        Paragraph(
-            "<b>IMPORTANT NOTES</b>",
-            styles["Heading2"]
-        )
-    )
-
-    elements.append(
-        Paragraph(
-            "• Prices are exclusive of GST.",
-            styles["Normal"]
-        )
-    )
-
-    elements.append(
-        Paragraph(
-            "• Printing, DTF, Embroidery and other Actual charges will be charged separately.",
-            styles["Normal"]
-        )
-    )
-
-    elements.append(
-        Paragraph(
-            "• Quotation valid for 15 days from issue date.",
-            styles["Normal"]
-        )
-    )
-
-    elements.append(
-        Paragraph(
-            "• Rates are subject to material availability.",
-            styles["Normal"]
-        )
-    )
+    elements.append(Paragraph("<b>IMPORTANT NOTES</b>", styles["Heading2"]))
+    elements.append(Paragraph("• Prices are exclusive of GST.", styles["Normal"]))
+    elements.append(Paragraph("• Printing, DTF, Embroidery and other Actual charges will be charged separately.", styles["Normal"]))
+    elements.append(Paragraph("• Quotation valid for 15 days from issue date.", styles["Normal"]))
+    elements.append(Paragraph("• Rates are subject to material availability.", styles["Normal"]))
 
     elements.append(Spacer(1, 20))
-
-    elements.append(
-        Paragraph(
-            "<b>Rudra Apparel</b>",
-            styles["Heading2"]
-        )
-    )
-
-    elements.append(
-        Paragraph(
-            "<b>Phone:</b> +91 9022414832",
-            styles["Normal"]
-        )
-    )
-
-    elements.append(
-        Paragraph(
-            "<b>Address:</b> 20,Gaurav Industrial Estate, Bharat Coal Compound, Kale Marg, near Bail Bazar, Kamani, Kurla, Mumbai 400070, Maharashtra,India",
-            styles["Normal"]
-        )
-    )
+    elements.append(Paragraph("<b>Rudra Apparel</b>", styles["Heading2"]))
+    elements.append(Paragraph("<b>Phone:</b> +91 9022414832 / +91 9892390009", styles["Normal"]))
+    elements.append(Paragraph("<b>Address:</b> 20,Gaurav Industrial Estate, Bharat Coal Compound, Kale Marg, near Bail Bazar, Kamani, Kurla, Mumbai 400070, Maharashtra,India", styles["Normal"]))
 
     doc.build(elements)
-
     pdf = buffer.getvalue()
-
     buffer.close()
 
     return pdf
+
 # -----------------------------
 # PRODUCT
 # -----------------------------
-
 products = price_df["Product"].dropna().unique()
 
 col1, col2 = st.columns(2)
-
 with col1:
-    product = st.selectbox(
-        "Product",
-        products
-    )
+    product = st.selectbox("Product", products)
 
 # -----------------------------
 # MATERIAL
 # -----------------------------
-
 materials = (
     price_df[price_df["Product"] == product]["Material"]
     .dropna()
@@ -293,221 +206,151 @@ materials = (
 )
 
 with col2:
-    material = st.selectbox(
-        "Material",
-        materials
-    )
+    material = st.selectbox("Material", materials)
 
 # -----------------------------
 # SIZE
 # -----------------------------
+sizes_df = price_df[
+    (price_df["Product"] == product)
+    &
+    (price_df["Material"] == material)
+].copy()
 
-sizes = (
-    price_df[
-        (price_df["Product"] == product)
-        &
-        (price_df["Material"] == material)
-    ]["Size"]
-    .dropna()
-    .unique()
-)
-
-col3, col4 = st.columns(2)
-
-with col3:
-    size = st.selectbox(
-        "Size",
-        sizes
-    )
-
-with col4:
-    quantity = st.number_input(
-        "Quantity",
-        min_value=1,
-        value=100
-    )
+quantity = 1
 
 # -----------------------------
 # ADDONS
 # -----------------------------
+st.subheader("Addons")
 
-addons = (
-    addons_df[addons_df["Product"] == product]["Addon"]
+available_addons = (
+    addons_df[
+        addons_df["Product"] == product
+    ]["Addon"]
     .dropna()
     .unique()
+    .tolist()
 )
 
-a1, a2, a3 = st.columns(3)
+if "Nothing" not in available_addons:
+    available_addons.insert(0, "Nothing")
 
-with a1:
-    addon1 = st.selectbox(
-        "Addon 1",
-        addons
-    )
+if "addon_count" not in st.session_state:
+    st.session_state.addon_count = 1
 
-with a2:
-    addon2 = st.selectbox(
-        "Addon 2",
-        addons
-    )
+selected_addons = []
 
-with a3:
-    addon3 = st.selectbox(
-        "Addon 3",
-        addons
+for i in range(st.session_state.addon_count):
+    addon = st.selectbox(
+        f"Addon {i+1}",
+        available_addons,
+        key=f"addon_{i}"
     )
+    selected_addons.append(addon)
+
+col_add1, col_add2 = st.columns(2)
+with col_add1:
+    if st.button("➕ Add Addon"):
+        st.session_state.addon_count += 1
+        st.rerun()
+
+with col_add2:
+    if (
+        st.button("➖ Remove Addon")
+        and st.session_state.addon_count > 1
+    ):
+        st.session_state.addon_count -= 1
+        st.rerun()
 
 # -----------------------------
 # DUPLICATE ADDON CHECK
 # -----------------------------
+actual_selected = [a for a in selected_addons if a != "Nothing"]
 
-selected_addons = [addon1, addon2, addon3]
-
-actual_addons = [
-    addon
-    for addon in selected_addons
-    if addon != "Nothing"
-]
-
-if len(actual_addons) != len(set(actual_addons)):
+if len(actual_selected) != len(set(actual_selected)):
     st.error("❌ Duplicate Addons Not Allowed")
     st.stop()
 
 # -----------------------------
-
 # ADDON TOTAL
-
 # -----------------------------
-
 addon_total = 0
-
 actual_addons = []
 priced_addons = []
 
-for addon in [addon1, addon2, addon3]:
+for addon in selected_addons:
+    if addon == "Nothing":
+        continue
 
     addon_row = addons_df[
         (addons_df["Product"] == product)
         &
         (addons_df["Addon"] == addon)
-]
+    ]
 
     if addon_row.empty:
         continue
 
     addon_price = addon_row.iloc[0]["Price"]
-    # st.write(addon, "=", addon_price)  //this line for debugging only
-
     price_text = str(addon_price).strip().lower()
 
     if price_text == "actual":
-
         actual_addons.append(addon)
-
     else:
-
         try:
-
             addon_price = float(addon_price)
-
             addon_total += addon_price
-
-            priced_addons.append(
-                f"{addon} | ₹{addon_price:,.0f}"
-        )
-
+            priced_addons.append(f"{addon} : Rs {addon_price:,.0f}/-")
         except ValueError:
-
             actual_addons.append(addon)
-# st.write(priced_addons)//this line for debugging only
-# -----------------------------
 
+# -----------------------------
 # BASE PRICE
+# -----------------------------
+st.divider()
+st.subheader("Price By Size")
+
+results = []
+for _, row in sizes_df.iterrows():
+    base_price = float(row["Price"])
+    final_rate = base_price + addon_total
+
+    results.append(
+        {
+            "Size": row["Size"],
+            "Base Price": base_price,
+            "Addon Total": addon_total,
+            "Final Rate": final_rate
+        }
+    )
+
+results_df = pd.DataFrame(results)
+st.dataframe(results_df, use_container_width=True)
 
 # -----------------------------
-
-matching_row = price_df[
-(price_df["Product"] == product)
-&
-(price_df["Material"] == material)
-&
-(price_df["Size"] == size)
-]
-
-base_price = float(matching_row.iloc[0]["Price"])
-
-# -----------------------------
-
-# CALCULATIONS
-
-# -----------------------------
-
-final_rate = base_price + addon_total
-grand_total = final_rate * quantity
-
-# -----------------------------
-
 # ADDON DISPLAY
-
 # -----------------------------
-
 for item in priced_addons:
     st.write(item)
 
 if actual_addons:
-    st.warning(
-" + ".join(actual_addons) + " Actual"
-)
+    st.warning(" + ".join(actual_addons) + " Actual")
 
 # -----------------------------
-
-# RESULTS
-
-# -----------------------------
-
-st.divider()
-
-st.subheader("Price Breakdown")
-
-r1, r2 = st.columns(2)
-
-with r1:
-
-    st.metric(
-    "Base Price",
-    f"₹{base_price:,.0f}"
-)
-
-    st.metric(
-    "Addon Total",
-    f"₹{addon_total:,.0f}"
-)
-
-
-with r2:
-
-    st.metric(
-    "Final Rate / Unit",
-    f"₹{final_rate:,.0f}"
-)
-
-    st.metric(
-    "Grand Total",
-    f"₹{grand_total:,.0f}"
-)
-
-# -----------------------------
-
 # DOWNLOAD BUTTON
-
 # -----------------------------
 st.divider()
 
-pdf_data = generate_pdf()
+file_clean_name = school_name.replace(" ", "_") if school_name else "Client"
 
-st.download_button(
-    label="📄 Download Quotation PDF",
-    data=pdf_data,
-    file_name=f"Quotation_{school_name}.pdf",
-    mime="application/pdf"
-)
+try:
+    pdf_data = generate_pdf(results_df, priced_addons, actual_addons)
+    st.download_button(
+        label="📄 Download Quotation PDF",
+        data=pdf_data,
+        file_name=f"Quotation_{file_clean_name}.pdf",
+        mime="application/pdf"
+    )
+except Exception as e:
+    st.error(f"Could not construct PDF dynamically: {e}")
