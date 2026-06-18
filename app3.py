@@ -1,23 +1,24 @@
+# this file generates the quotation pdf in approx 10 seconds.
+
+
+from reportlab.lib import styles, colors
+from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.platypus import (SimpleDocTemplate, Paragraph, Spacer, Image, HRFlowable, Table, TableStyle)
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+
+from reportlab.lib.pagesizes import letter
+
+
+
 import streamlit as st
 import pandas as pd
 import os
+import requests
+import base64
 
-from reportlab.platypus import (
-    SimpleDocTemplate,
-    Paragraph,
-    Spacer,
-    Image
-)
-
-from reportlab.lib.styles import getSampleStyleSheet
 from io import BytesIO
 from datetime import datetime
-
-from reportlab.platypus import Table, TableStyle
-from reportlab.lib import colors
-
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
 
 # -----------------------------
 # FONT REGISTRATION (FIX FOR RS SYMBOL)
@@ -79,114 +80,223 @@ with col_input2:
 # -----------------------------
 # LOAD DATA
 # -----------------------------
-price_df = pd.read_excel(
-    "Prices.xlsx",
-    sheet_name="Price_Master"
-)
+# price_df = pd.read_excel(
+#     "Prices.xlsx",
+#     sheet_name="Price_Master"
+# )
 
-addons_df = pd.read_excel(
-    "Prices.xlsx",
-    sheet_name="Addons_Master"
-)
+# addons_df = pd.read_excel(
+#     "Prices.xlsx",
+#     sheet_name="Addons_Master"
+# )
+response = requests.get("https://script.google.com/macros/s/AKfycbwp-RxKT8lsIpzdpQzq62LNn8gov-9u410-Nk0REmQ9HlHdqUL4Vk8kgHYws5eXVIjtkw/exec")
+
+data = response.json()
+
+price_df = pd.DataFrame(data["prices"])
+addons_df = pd.DataFrame(data["addons"])
 
 # -----------------------------
-# PDF FUNCTION
+# PDF GENERATION FUNCTION   
 # -----------------------------
-def generate_pdf(results_dataframe, priced_addons_list, actual_addons_list):
+
+def generate_pdf(results_dataframe, priced_addons_list, actual_addons_list, quote_id, customer_name=f"{customer_name}", school_name=f"{school_name}", FONT_NAME="Helvetica"):
     buffer = BytesIO()
-    doc = SimpleDocTemplate(buffer)
+    
+    # 54pt margin translates to 0.75 inches
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=letter,
+        topMargin=25,
+        bottomMargin=25,
+        leftMargin=40,
+        rightMargin=40
+    )
+
     styles = getSampleStyleSheet()
     
-    styles['Normal'].fontName = FONT_NAME
-    styles['Title'].fontName = FONT_NAME
-    styles['Heading2'].fontName = FONT_NAME
+    # Custom heading styles for titles and sections
+    title_style = ParagraphStyle(
+        'DocTitle',
+        parent=styles['Normal'],
+        fontName=f"{FONT_NAME}-Bold",
+        fontSize=20,
+        leading=24,
+        textColor=colors.HexColor("#1A365D"),
+        alignment=1 # Center
+    )
     
+    section_heading = ParagraphStyle(
+        'SectionHeading',
+        parent=styles['Normal'],
+        fontName=f"{FONT_NAME}-Bold",
+        fontSize=12,
+        leading=16,
+        textColor=colors.HexColor("#0F2C59")
+    )
+    
+    cell_style = ParagraphStyle(
+        'CellText',
+        parent=styles['Normal'],
+        fontName=FONT_NAME,
+        fontSize=10,
+        leading=14
+    )
+    
+    cell_style_bold = ParagraphStyle(
+        'CellTextBold',
+        parent=styles['Normal'],
+        fontName=f"{FONT_NAME}-Bold",
+        fontSize=10,
+        leading=14
+    )
+
     elements = []
 
+    # -----------------------------
+    # LOGO
+    # -----------------------------
     try:
-        logo = Image("Rudra.webp", width=140, height=80)
+        logo = Image("Rudra.webp", width=80, height=50)
+        logo.hAlign = 'LEFT'
         elements.append(logo)
     except:
         pass
 
-    elements.append(Paragraph("<b>QUOTATION</b>", styles["Title"]))
-    elements.append(Spacer(1, 10))
-    
-    elements.append(Paragraph(f"<b>Client Name:</b> {customer_name}", styles["Normal"]))
-    elements.append(Paragraph(f"<b>Company/School:</b> {school_name}", styles["Normal"]))
-    elements.append(Paragraph(f"<b>Date:</b> {datetime.now().strftime('%d-%m-%Y')}", styles["Normal"]))
-    elements.append(Spacer(1, 15))
+    elements.append(Spacer(1, 12))
 
-    elements.append(Paragraph("<b>PRICE BY SIZE</b>", styles["Heading2"]))
+    # -----------------------------
+    # TITLE BANNER
+    # -----------------------------
+    elements.append(
+        Paragraph(
+            f'Quotation for <font color="#0F2C59"><b>{customer_name}</b></font><br/>'
+            f'<font size="18" color="#555555">from <b>{school_name}</b></font>', 
+            title_style
+        )
+    )
 
-    all_sizes = []
-    all_rates = []
+    elements.append(Spacer(1, 12))
+    elements.append(HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#CCCCCC"), spaceBefore=5, spaceAfter=20))
 
-    for _, row in results_dataframe.iterrows():
-        all_sizes.append(str(row["Size"]))
-        all_rates.append(f"Rs {row['Final Rate']:,.0f}")
+    # -----------------------------
+    # CLIENT DETAILS TABLE
+    # -----------------------------
+    details_data = [
+        [Paragraph("👤 &nbsp; Client Name", cell_style), Paragraph(f": &nbsp; <b>{customer_name}</b>", cell_style)],
 
-    shared_table_style = TableStyle([
-        ("GRID", (0, 0), (-1, -1), 1, colors.black),
-        ("BACKGROUND", (0, 0), (0, -1), colors.lightgrey),
-        ("FONTNAME", (0, 0), (-1, -1), FONT_NAME),
-        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE")
-    ])
+        [Paragraph("🏢 &nbsp; Company/School", cell_style), Paragraph(f": &nbsp; <b>{school_name}</b>", cell_style)],
 
-    split_index = len(all_sizes)
-    for idx, size_str in enumerate(all_sizes):
-        digits = "".join([char for char in size_str if char.isdigit()])
-        if digits and int(digits) >= 34:
-            split_index = idx
-            break
-
-    part1_sizes = ["Size"] + all_sizes[:split_index]
-    part1_rates = ["Rate"] + all_rates[:split_index]
-    
-    table_data_1 = [part1_sizes, part1_rates]
-    price_table_1 = Table(table_data_1)
-    price_table_1.setStyle(shared_table_style)
-    elements.append(price_table_1)
-
-    if split_index < len(all_sizes):
-        elements.append(Spacer(1, 12))
-        part2_sizes = ["Size"] + all_sizes[split_index:]
-        part2_rates = ["Rate"] + all_rates[split_index:]
+        [Paragraph("📅 &nbsp; Date", cell_style), Paragraph(f": &nbsp; <b>{datetime.now().strftime('%d-%m-%Y %I:%M %p')}</b>", cell_style)],
         
-        table_data_2 = [part2_sizes, part2_rates]
-        price_table_2 = Table(table_data_2)
-        price_table_2.setStyle(shared_table_style)
-        elements.append(price_table_2)
+        [Paragraph("📄 &nbsp; Quotation ID", cell_style), Paragraph(f": &nbsp; <b>{quote_id}</b>", cell_style)],
+    ]
+    
+    details_table = Table(details_data, colWidths=[150, 350], hAlign='LEFT')
+    details_table.setStyle(TableStyle([
+        ("VALIGN", (0,0), (-1,-1), "MIDDLE"),
+        ("BOTTOMPADDING", (0,0), (-1,-1), 2),
+        ("TOPPADDING", (0,0), (-1,-1), 2),
+    ]))
+    elements.append(details_table)
 
-    if priced_addons_list or actual_addons_list:
-        elements.append(Spacer(1, 15))
-        elements.append(Paragraph("<b>ADDON CHARGES</b>", styles["Heading2"]))
+    elements.append(Spacer(1, 20))
+    elements.append(HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#CCCCCC"), spaceBefore=5, spaceAfter=20))
+
+    # -----------------------------
+    # PRICE SECTION HEADER
+    # -----------------------------
+    elements.append(Paragraph("<u>Price by Size</u>", section_heading))
+    elements.append(Spacer(1, 12))
+
+    # Transform DataFrame rows into a clean, wrapped structure
+    items = list(results_dataframe.iterrows())
+    
+    # We chunk sizes into sets of maximum 7 columns per table block to fit perfectly
+    chunk_size = 7
+    for i in range(0, len(items), chunk_size):
+        chunk = items[i:i+chunk_size]
         
-        for item in priced_addons_list:
-            elements.append(Paragraph(f"• {item}", styles["Normal"]))
+        size_row = [Paragraph("<b>Size</b>", cell_style_bold)]
+        rate_row = [Paragraph("<b>Rate</b>", cell_style_bold)]
+        
+        for _, row in chunk:
+            size_row.append(Paragraph(str(row["Size"]), cell_style))
+            rate_row.append(Paragraph(f"Rs {int(row['Final Rate'])}", cell_style))
             
-        for addon in actual_addons_list:
-            elements.append(Paragraph(f"• {addon} : Actual", styles["Normal"]))
+        # Dynamically distribute width across the page width
+        col_width = 460 / (len(chunk) + 1)
+        widths = [col_width] * (len(chunk) + 1)
+        
+        price_table = Table([size_row, rate_row], colWidths=widths, hAlign='LEFT')
+        price_table.setStyle(TableStyle([
+            ("GRID", (0,0), (-1,-1), 0.5, colors.HexColor("#B0C4DE")),
+            ("ALIGN", (0,0), (-1,-1), "CENTER"),
+            ("VALIGN", (0,0), (-1,-1), "MIDDLE"),
+            ("BACKGROUND", (0,0), (0,-1), colors.HexColor("#F5F7FA")),
+            ("TOPPADDING", (0,0), (-1,-1), 8),
+            ("BOTTOMPADDING", (0,0), (-1,-1), 8),
+        ]))
+        
+        elements.append(price_table)
+        elements.append(Spacer(1, 12))
 
-    elements.append(Spacer(1, 20))
-    elements.append(Paragraph("<b>IMPORTANT NOTES</b>", styles["Heading2"]))
-    elements.append(Paragraph("• Prices are exclusive of GST.", styles["Normal"]))
-    elements.append(Paragraph("• Printing, DTF, Embroidery and other Actual charges will be charged separately.", styles["Normal"]))
-    elements.append(Paragraph("• Quotation valid for 15 days from issue date.", styles["Normal"]))
-    elements.append(Paragraph("• Rates are subject to material availability.", styles["Normal"]))
+    elements.append(Spacer(1, 12))
+    elements.append(HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#CCCCCC"), spaceBefore=5, spaceAfter=20))
 
-    elements.append(Spacer(1, 20))
-    elements.append(Paragraph("<b>Rudra Apparel</b>", styles["Heading2"]))
-    elements.append(Paragraph("<b>Phone:</b> +91 9022414832 / +91 9892390009", styles["Normal"]))
-    elements.append(Paragraph("<b>Address:</b> 20,Gaurav Industrial Estate, Bharat Coal Compound, Kale Marg, near Bail Bazar, Kamani, Kurla, Mumbai 400070, Maharashtra,India", styles["Normal"]))
+    # -----------------------------
+    # IMPORTANT NOTES
+    # -----------------------------
+    elements.append(Paragraph("<u>Important Notes</u>", section_heading))
+    elements.append(Spacer(1, 12))
+
+    notes = [
+        "Prices are exclusive of GST.",
+        "Quotation valid for 15 days from issue date.",
+        "Rates are subject to material availability.",
+        "Rates are exclusive of the delivery charges."
+    ]
+
+    for note in notes:
+        elements.append(Paragraph(f"• &nbsp; {note}", cell_style))
+        elements.append(Spacer(1, 4))
+
+    elements.append(Spacer(1, 25))
+    elements.append(HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#CCCCCC"), spaceBefore=5, spaceAfter=15))
+
+    # -----------------------------
+    # MODERN MULTI-COLUMN FOOTER
+    # -----------------------------
+    footer_style = ParagraphStyle('FooterText', parent=styles['Normal'], fontName=FONT_NAME, fontSize=9, leading=13, textColor=colors.HexColor("#333333"))
+    footer_title = ParagraphStyle('FooterTitle', parent=styles['Normal'], fontName=f"{FONT_NAME}-Bold", fontSize=14, leading=18, textColor=colors.HexColor("#0F2C59"))
+    
+    left_footer = [
+        Paragraph("<b>Rudra Apparel</b>", footer_title),
+        Spacer(1, 8),
+        Paragraph("📍 20, Gaurav Industrial Estate, Bharat Coal Compound,<br/>Kale Marg, Near Bail Bazar, Kamani, Kurla,<br/>Mumbai 400070", footer_style)
+    ]
+    
+    right_footer = [
+        Paragraph("📞 +91 9022414832", footer_style),
+        Paragraph("📞 +91 9892390009", footer_style),
+        Spacer(1, 4),
+        Paragraph("🌐 www.rudraapparel.com", footer_style),
+        Paragraph("📸 @rudraapparel", footer_style)
+    ]
+    
+    footer_table = Table([[left_footer, right_footer]], colWidths=[280, 240])
+    footer_table.setStyle(TableStyle([
+        ("VALIGN", (0,0), (-1,-1), "TOP"),
+        ("ALIGN", (1,0), (1,0), "RIGHT"),
+    ]))
+    
+    elements.append(footer_table)
 
     doc.build(elements)
+
     pdf = buffer.getvalue()
     buffer.close()
-
     return pdf
-
 # -----------------------------
 # PRODUCT
 # -----------------------------
@@ -328,6 +438,21 @@ for _, row in sizes_df.iterrows():
 results_df = pd.DataFrame(results)
 st.dataframe(results_df, use_container_width=True)
 
+price_list_string = ", ".join(
+    [
+        f"{row['Size']}-₹{int(row['Final Rate'])}"
+        for _, row in results_df.iterrows()
+    ]
+)
+
+addons_string = ", ".join(
+    [
+        addon
+        for addon in selected_addons
+        if addon != "Nothing"
+    ]
+)
+
 # -----------------------------
 # ADDON DISPLAY
 # -----------------------------
@@ -340,17 +465,63 @@ if actual_addons:
 # -----------------------------
 # DOWNLOAD BUTTON
 # -----------------------------
-st.divider()
 
-file_clean_name = school_name.replace(" ", "_") if school_name else "Client"
+if st.button("Generate & Download Quotation"):
 
-try:
-    pdf_data = generate_pdf(results_df, priced_addons, actual_addons)
+    # Get next quotation ID
+
+    response = requests.post(
+        "https://script.google.com/macros/s/AKfycbzyi1Vi97C2GvZ9lZxHhUWaq6tKW-K60DhNC-4r6nb1MCnM9CscBzy3RtzMcCFZF4P9/exec",
+        json={
+            "action": "get_quote_id"
+        }
+    )
+
+    quote_id = response.json()["quote_id"]
+
+    # Generate PDF
+
+    pdf_data = generate_pdf(
+        results_df,
+        priced_addons,
+        actual_addons,
+        quote_id
+    )
+
+    # Convert PDF to base64
+
+    pdf_base64 = base64.b64encode(
+        pdf_data
+    ).decode("utf-8")
+
+    # Save quotation
+
+    payload = {
+        "action": "save_quotation",
+        "quote_id": quote_id,
+        "date": datetime.now().strftime("%d-%m-%Y"),
+        "time": datetime.now().strftime("%H:%M:%S"),
+        "school_name": school_name,
+        "client_name": customer_name,
+        "product": product,
+        "fabric": material,
+        "addons": addons_string,
+        "price_list": price_list_string,
+        "pdf": pdf_base64
+    }
+
+    requests.post(
+        "https://script.google.com/macros/s/AKfycbzyi1Vi97C2GvZ9lZxHhUWaq6tKW-K60DhNC-4r6nb1MCnM9CscBzy3RtzMcCFZF4P9/exec",
+        json=payload
+    )
+
+    st.success(
+        f"Quotation Saved: {quote_id}"
+    )
+
     st.download_button(
-        label="📄 Download Quotation PDF",
+        label=f"📄 Download {quote_id}",
         data=pdf_data,
-        file_name=f"Quotation_{file_clean_name}.pdf",
+        file_name=f"{quote_id}_{customer_name}_{school_name}_{product}.pdf",
         mime="application/pdf"
     )
-except Exception as e:
-    st.error(f"Could not construct PDF dynamically: {e}")
